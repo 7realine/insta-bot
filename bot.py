@@ -1,6 +1,20 @@
 import os
+import time
+from threading import Thread
+from flask import Flask
 import telebot
 import yt_dlp
+
+# سيرفر ويب بسيط لكي يبقى Render راضياً عن المنفذ المفتوح
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "OK", 200
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
 
 # 1. توكن البوت
 TOKEN = os.getenv('BOT_TOKEN', 'هنا_ضع_توكن_البوت')
@@ -70,6 +84,13 @@ def handle_links(message):
     else:
         bot.reply_to(message, "⚠️ الرابط غير مدعوم. يرجى إرسال رابط صالح من إنستغرام، فيسبوك، تيك توك، أو سناب شات.")
 
-# تشغيل البوت
-print("Bot is running with yt-dlp...")
-bot.infinity_polling()
+# تشغيل البوت مع سيرفر الويب وحماية من التوقف
+if __name__ == "__main__":
+    print("Bot is running with yt-dlp...")
+    Thread(target=run_web, daemon=True).start()
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=15)
+        except Exception as e:
+            print("Polling error:", e)
+            time.sleep(5)
