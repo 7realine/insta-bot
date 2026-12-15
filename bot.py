@@ -17,8 +17,7 @@ def run_web():
     app.run(host="0.0.0.0", port=port)
 
 # 1. توكن البوت
-TOKEN = os.getenv('BOT_TOKEN', 'الصق_التوكن_هنا')
-')
+TOKEN = os.getenv('BOT_TOKEN', 'توكنك_من_BotFather')
 
 bot = telebot.TeleBot(TOKEN)
 
