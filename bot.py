@@ -19,6 +19,7 @@ def run_web():
 # 1. توكن البوت
 TOKEN = os.getenv('BOT_TOKEN', 'الصق_التوكن_هنا')
 ')
+
 bot = telebot.TeleBot(TOKEN)
 
 # 2. أمر البداية /start
