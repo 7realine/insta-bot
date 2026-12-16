@@ -1,7 +1,9 @@
 import os
 import re
 import time
-import urllib.request
+import urllib.request 
+from urllib.parse import parse_qs, unquote, urlparse
+
 from threading import Thread
 from flask import Flask
 import telebot
@@ -51,7 +53,26 @@ def expand_short_url(url: str) -> str:
     except Exception as e:
         print(f"[EXPAND ERROR] {url} -> {e}")
         return url
+def normalize_pinterest_url(url: str) -> str:
+  if not url:
+    return url
 
+  if "pinterest.com" in url and "/login" in url:
+    parsed = urlparse(url)
+    next_vals = parse_qs(parsed.query).get("next")
+    if next_vals:
+      decoded_next = unquote(next_vals[0])
+      match = re.search(r"/pin/(\d+)", decoded_next)
+      if match:
+        return f"https://www.pinterest.com/pin/{match.group(1)}/"
+
+  if "pinterest.com" in url:
+    match = re.search(r"/pin/(\d+)", url)
+    if match:
+      return f"https://www.pinterest.com/pin/{match.group(1)}/"
+
+  return url
+    
 
 def try_direct_mp4_fallback(page_url: str, out_file: str) -> bool:
     try:
