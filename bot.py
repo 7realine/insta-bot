@@ -58,7 +58,7 @@ def send_downloaded_file(chat_id: int, file_path: str, caption: str = ""):
     ext = os.path.splitext(file_path)[1].lower()
     with open(file_path, "rb") as f:
         if ext in [".mp4", ".mov", ".mkv", ".webm", ".m4v"]:
-            bot.send_video(chat_id, f, caption=caption[:1024])
+            bot.send_video(chat_id, f, caption=caption[:1024], supports_streaming=True)
         elif ext in [".jpg", ".jpeg", ".png", ".webp"]:
             bot.send_photo(chat_id, f, caption=caption[:1024])
         else:
@@ -88,7 +88,8 @@ def handle_links(message):
 
     ydl_opts = {
         "outtmpl": f"{out_prefix}.%(ext)s",
-        "format": "best[ext=mp4]/best",
+        "format": "best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best",
+        "merge_output_format": "mp4",
         "noplaylist": True,
         "quiet": False,
         "no_warnings": False,
@@ -105,7 +106,11 @@ def handle_links(message):
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(target_url, download=True)
             candidate = ydl.prepare_filename(info)
-            if os.path.exists(candidate):
+            mp4_candidate = os.path.splitext(candidate)[0] + ".mp4"
+
+            if os.path.exists(mp4_candidate):
+                downloaded_file = mp4_candidate
+            elif os.path.exists(candidate):
                 downloaded_file = candidate
             else:
                 for fname in os.listdir("/tmp"):
@@ -141,11 +146,12 @@ def handle_links(message):
             message_id=sent_msg.message_id,
         )
     finally:
-        if downloaded_file and os.path.exists(downloaded_file):
-            try:
-                os.remove(downloaded_file)
-            except Exception:
-                pass
+        for fname in os.listdir("/tmp"):
+            if fname.startswith(os.path.basename(out_prefix)):
+                try:
+                    os.remove(os.path.join("/tmp", fname))
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":
