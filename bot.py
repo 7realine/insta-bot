@@ -21,7 +21,8 @@ def run_web():
 
 # 1. توكن البوت (يستخدم BOT_TOKEN من البيئة إذا كان غير فارغ، وإلا يستخدم التوكن المباشر)
 env_token = (os.getenv("BOT_TOKEN") or "").strip()
-FALLBACK_TOKEN = "8654140402:AAHTKYb_8v3LSs41KqV9rRdVgG09antu8dM"
+FALLBACK_TOKEN = "8654140402:AAFvykJpwFp16IyCohIcNmj6_vvPGghWeLA"
+"
 
 TOKEN = env_token if ":" in env_token else FALLBACK_TOKEN
 
