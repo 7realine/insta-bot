@@ -45,8 +45,11 @@ def expand_short_url(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA})
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.geturl()
-    except Exception:
+            expanded = resp.geturl()
+            print(f"[EXPANDED URL] {url} -> {expanded}")
+            return expanded
+    except Exception as e:
+        print(f"[EXPAND ERROR] {url} -> {e}")
         return url
 
 
@@ -64,6 +67,7 @@ def try_direct_mp4_fallback(page_url: str, out_file: str) -> bool:
             html = resp.read().decode("utf-8", errors="ignore")
 
         candidates = re.findall(r"https?://[^\s\"'<>\\]+\.mp4[^\s\"'<>\\]*", html)
+        print(f"[FALLBACK] found {len(candidates)} mp4 candidates for {page_url}")
         for cand in candidates:
             clean_url = cand.replace("\\u002F", "/").replace("\\/", "/")
             if ".mp4" in clean_url:
@@ -77,7 +81,8 @@ def try_direct_mp4_fallback(page_url: str, out_file: str) -> bool:
                         out.write(data)
                         return True
         return False
-    except Exception:
+    except Exception as e:
+        print(f"[FALLBACK ERROR] {page_url} -> {e}")
         return False
 
 
@@ -134,6 +139,7 @@ def handle_links(message):
                 elif os.path.exists(candidate):
                     downloaded_file = candidate
         except Exception as ydl_err:
+            print(f"[YTDLP ERROR] {ydl_err}")
             fallback_mp4 = f"{out_prefix}_fb.mp4"
             if try_direct_mp4_fallback(target_url, fallback_mp4):
                 downloaded_file = fallback_mp4
