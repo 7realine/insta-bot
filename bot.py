@@ -1,11 +1,12 @@
 import os
+import re
 import time
+import urllib.request
 from threading import Thread
 from flask import Flask
 import telebot
 import yt_dlp
 
-# سيرفر ويب بسيط لكي يبقى منفذ Render المفتوح نشطاً
 app = Flask(__name__)
 
 
@@ -19,105 +20,130 @@ def run_web():
     app.run(host="0.0.0.0", port=port)
 
 
-# 1. توكن البوت (يستخدم BOT_TOKEN من البيئة إذا كان غير فارغ، وإلا يستخدم التوكن المباشر)
 env_token = (os.getenv("BOT_TOKEN") or "").strip()
 FALLBACK_TOKEN = "8654140402:AAFvykJpwFp16IyCohIcNmj6_vvPGghWeLA"
 TOKEN = env_token if ":" in env_token else FALLBACK_TOKEN
 
-
 bot = telebot.TeleBot(TOKEN)
 
-SUPPORTED_DOMAINS = (
-    "instagram.com",
-    "facebook.com",
-    "fb.watch",
-    "tiktok.com",
-    "vm.tiktok.com",
-    "snapchat.com",
-    "pin.it",
-    "pinterest.com",
-)
+
+def extract_any_url(text: str):
+    if not text:
+        return None
+    match = re.search(r"https?://\S+", text.strip())
+    if not match:
+        return None
+    return match.group(0).rstrip(").,!?\"'")
 
 
-# 2. أمر البداية /start
+def expand_short_url(url: str) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/124.0.0.0 Safari/537.36"
+            )
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.geturl()
+    except Exception:
+        return url
+
+
+def send_downloaded_file(chat_id: int, file_path: str, caption: str = ""):
+    ext = os.path.splitext(file_path)[1].lower()
+    with open(file_path, "rb") as f:
+        if ext in [".mp4", ".mov", ".mkv", ".webm", ".m4v"]:
+            bot.send_video(chat_id, f, caption=caption[:1024])
+        elif ext in [".jpg", ".jpeg", ".png", ".webp"]:
+            bot.send_photo(chat_id, f, caption=caption[:1024])
+        else:
+            bot.send_document(chat_id, f, caption=caption[:1024])
+
+
 @bot.message_handler(commands=["start"])
 def send_welcome(message):
     welcome_text = (
-        "أهلاً بك يا غالي في بوت التحميل الشامل ✨\n"
-        "أرسل رابط فيديو أو ريلز أو منشور عام، وسأحاول تحميله وإرساله لك فوراً."
+        "👋 أهلاً بك في بوت التحميل!\n"
+        "أرسل أي رابط فيديو أو صورة عام، وسأحاول تحميله وإرساله لك."
     )
     bot.reply_to(message, welcome_text)
 
 
-# 3. استقبال ومعالجة الروابط
 @bot.message_handler(func=lambda message: True)
 def handle_links(message):
-    text = (message.text or "").strip()
-    url = None
-
-    for part in text.split():
-        clean_part = part.strip("<>\"'()[]")
-        if clean_part.startswith(("http://", "https://")):
-            url = clean_part
-            break
-
-    if not url or not any(domain in url.lower() for domain in SUPPORTED_DOMAINS):
-        bot.reply_to(
-            message,
-            "أرسل رابطاً مباشراً وصحيحاً من منصة مدعومة (إنستغرام، فيسبوك، تيك توك، سناب شات، أو بينترست).",
-        )
+    url = extract_any_url(message.text or "")
+    if not url:
+        bot.reply_to(message, "أرسل رابطاً صحيحاً يبدأ بـ http:// أو https://")
         return
 
     sent_msg = bot.reply_to(message, "⏳ جاري التحميل، انتظر لحظات...")
-    filename = None
+    target_url = expand_short_url(url)
+    out_prefix = f"/tmp/media_{message.chat.id}_{message.message_id}"
+    downloaded_file = None
+
+    ydl_opts = {
+        "outtmpl": f"{out_prefix}.%(ext)s",
+        "format": "best[ext=mp4]/best",
+        "noplaylist": True,
+        "quiet": False,
+        "no_warnings": False,
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/124.0.0.0 Safari/537.36"
+            )
+        },
+    }
 
     try:
-        ydl_opts = {
-            "format": "best",
-            "outtmpl": f"media_{message.chat.id}_{message.message_id}.%(ext)s",
-            "quiet": True,
-            "no_warnings": True,
-        }
-
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            filename = ydl.prepare_filename(info)
-
-        if not filename or not os.path.exists(filename):
-            raise FileNotFoundError("Downloaded file was not found.")
-
-        bot.edit_message_text(
-            "✅ تم التحميل بنجاح، جاري إرسال الملف...",
-            chat_id=message.chat.id,
-            message_id=sent_msg.message_id,
-        )
-
-        with open(filename, "rb") as media_file:
-            if filename.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
-                bot.send_photo(message.chat.id, media_file)
+            info = ydl.extract_info(target_url, download=True)
+            candidate = ydl.prepare_filename(info)
+            if os.path.exists(candidate):
+                downloaded_file = candidate
             else:
-                bot.send_video(message.chat.id, media_file)
+                for fname in os.listdir("/tmp"):
+                    full_path = os.path.join("/tmp", fname)
+                    if fname.startswith(os.path.basename(out_prefix)) and os.path.isfile(full_path):
+                        downloaded_file = full_path
+                        break
 
+        if not downloaded_file or not os.path.exists(downloaded_file):
+            raise FileNotFoundError("لم يتم العثور على الملف بعد التحميل.")
+
+        file_size_mb = os.path.getsize(downloaded_file) / (1024 * 1024)
+        if file_size_mb > 49:
+            bot.edit_message_text(
+                "⚠️ حجم الملف كبير جداً (أكثر من 49MB) ولا يمكن إرساله عبر البوت.",
+                chat_id=sent_msg.chat.id,
+                message_id=sent_msg.message_id,
+            )
+            return
+
+        title = info.get("title") or ""
+        send_downloaded_file(message.chat.id, downloaded_file, caption=title)
         try:
-            bot.delete_message(message.chat.id, sent_msg.message_id)
+            bot.delete_message(sent_msg.chat.id, sent_msg.message_id)
         except Exception:
             pass
 
     except Exception as e:
-        print(f"[DOWNLOAD ERROR] url={url} | error={repr(e)}", flush=True)
-        try:
-            bot.edit_message_text(
-                "❌ لم أتمكن من تحميل هذا الرابط. قد يكون الحساب خاصاً، أو المحتوى مقيداً، أو الرابط غير متاح حالياً.",
-                chat_id=message.chat.id,
-                message_id=sent_msg.message_id,
-            )
-        except Exception:
-            pass
-
+        print(f"[DOWNLOAD ERROR] url={url} target={target_url} error={e}")
+        bot.edit_message_text(
+            "❌ تعذر تحميل هذا الرابط. قد يكون خاصاً، أو محظوراً من المنصة، أو يتطلب تسجيل دخول.",
+            chat_id=sent_msg.chat.id,
+            message_id=sent_msg.message_id,
+        )
     finally:
-        if filename and os.path.exists(filename):
+        if downloaded_file and os.path.exists(downloaded_file):
             try:
-                os.remove(filename)
+                os.remove(downloaded_file)
             except Exception:
                 pass
 
@@ -128,5 +154,5 @@ if __name__ == "__main__":
         try:
             bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
         except Exception as e:
-            print(f"[POLLING ERROR] {repr(e)}", flush=True)
+            print(f"[POLLING ERROR] {e}")
             time.sleep(5)
